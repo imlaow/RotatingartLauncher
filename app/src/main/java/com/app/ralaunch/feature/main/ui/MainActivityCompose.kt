@@ -299,7 +299,7 @@ class MainActivityCompose : BaseActivity() {
             val existingApkUri = runCatching {
                 FileProvider.getUriForFile(
                     this,
-                    RaLaunchFileProvider.AUTHORITY,
+                    RaLaunchFileProvider.authority(this),
                     targetFile
                 )
             }.getOrNull()

@@ -441,7 +441,8 @@ class RaLaunchDocumentsProvider : DocumentsProvider() {
 
     companion object {
         private const val TAG = "RaLaunchDocumentsProvider"
-        const val AUTHORITY = "com.app.ralaunch.documents"
+        /** 与 Manifest 中的 `${applicationId}.documents` 保持一致，兼容 debug 共存包名 */
+        fun authority(context: Context): String = "${context.packageName}.documents"
         const val COLUMN_FILE_PATH = "ralaunch_file_path"
         const val COLUMN_FILE_EXTRAS = "ralaunch_file_extras"
         const val METHOD_SET_LAST_MODIFIED = "ralaunch:setLastModified"

@@ -43,6 +43,8 @@ android {
         versionName = "2.1.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
+
+        manifestPlaceholders["appLabel"] = "@string/app_name"
     }
 
     externalNativeBuild {
@@ -90,6 +92,10 @@ android {
 
     buildTypes {
         getByName("debug") {
+            // 独立包名，可与正式版共存安装（各自的 Android/data 目录互不影响）
+            applicationIdSuffix = ".debug"
+            versionNameSuffix = "-debug"
+            manifestPlaceholders["appLabel"] = "RA Launcher Debug"
             isDebuggable = true
             isMinifyEnabled = false
             isJniDebuggable = true

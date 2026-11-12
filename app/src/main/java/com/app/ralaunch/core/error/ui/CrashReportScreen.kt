@@ -41,6 +41,7 @@ import androidx.compose.ui.unit.sp
 import androidx.core.content.FileProvider
 import com.app.ralaunch.R
 import com.app.ralaunch.core.logging.service.LogExportHelper
+import com.app.ralaunch.core.platform.android.provider.RaLaunchFileProvider
 import org.koin.java.KoinJavaComponent
 import java.io.File
 import java.text.SimpleDateFormat
@@ -626,7 +627,7 @@ private fun shareLog(
 
         val fileUri = FileProvider.getUriForFile(
             context,
-            "com.app.ralaunch.fileprovider",
+            RaLaunchFileProvider.authority(context),
             logFile
         )
 

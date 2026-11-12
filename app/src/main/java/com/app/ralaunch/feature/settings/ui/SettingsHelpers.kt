@@ -185,7 +185,7 @@ internal suspend fun shareLogs(context: Context) {
 
             val fileUri = FileProvider.getUriForFile(
                 context,
-                RaLaunchFileProvider.AUTHORITY,
+                RaLaunchFileProvider.authority(context),
                 logFile
             )
 
