@@ -1,6 +1,7 @@
 package com.app.ralaunch.feature.game
 
 import android.app.Activity
+import android.content.Context
 import android.view.View
 import android.view.ViewGroup
 import android.widget.Toast
@@ -17,6 +18,7 @@ import com.app.ralaunch.R
 import com.app.ralaunch.feature.controls.bridges.SDLInputBridge
 import com.app.ralaunch.feature.controls.editors.ui.GameControlsOverlay
 import com.app.ralaunch.feature.controls.packs.ControlPackManager
+import com.app.ralaunch.feature.controls.textures.TextureLoader
 import com.app.ralaunch.feature.controls.ui.ControlLayout
 import com.app.ralaunch.core.common.SettingsAccess
 import com.app.ralaunch.core.logging.AppLog
@@ -33,6 +35,9 @@ import kotlinx.coroutines.flow.asSharedFlow
  * 使用 Compose UI 实现悬浮菜单
  */
 class GameVirtualControlsManager {
+    private val touchDiagnostics: com.app.ralaunch.core.logging.service.TouchInputDiagnostics by lazy {
+        KoinJavaComponent.get(com.app.ralaunch.core.logging.service.TouchInputDiagnostics::class.java)
+    }
 
     var controlLayout: ControlLayout? = null
         private set
@@ -42,6 +47,7 @@ class GameVirtualControlsManager {
     private var settingsManager: SettingsAccess? = null
     private var composeOverlay: ComposeView? = null
     private var onExitGameCallback: (() -> Unit)? = null
+    private var appContext: Context? = null
     
     // 悬浮球可见性切换事件流
     private val _toggleFloatingBallEvent = MutableSharedFlow<Unit>(extraBufferCapacity = 1)
@@ -58,8 +64,6 @@ class GameVirtualControlsManager {
      * 初始化虚拟按键与悬浮球。
      *
      * [sdlSurface] 只作为「未被子控件消费的触摸事件」的转发目标，因此这里只要求 [View]：
-     * SDL3（org.libsdl.app.SDLSurface）与 SDL2（org.libsdl.app2.SDLSurface）是两套独立的
-     * Java 胶水层，类型互不相容，用 View 才能两边共用。
      */
     fun initialize(
         activity: Activity,
@@ -69,6 +73,7 @@ class GameVirtualControlsManager {
     ) {
         try {
             settingsManager = SettingsAccess
+            appContext = activity.applicationContext
             inputBridge = SDLInputBridge()
             onExitGameCallback = onExitGame
 
@@ -122,7 +127,7 @@ class GameVirtualControlsManager {
             // 设置 ViewTree owners（必须，否则 ComposeView 在 onAttachedToWindow 直接抛
             // IllegalStateException: ViewTreeLifecycleOwner not found）。
             // AppCompatActivity 自带这两个 owner；SDL 的胶水层是普通 Activity，
-            // 由 GameActivity / GameActivitySdl2 委托 ComposeViewTreeOwner 提供（见该类的说明）。
+            // 由 GameActivitySdl2 委托 ComposeViewTreeOwner 提供（见该类的说明）。
             val owner = activity
             if (owner is LifecycleOwner && owner is SavedStateRegistryOwner) {
                 setViewTreeLifecycleOwner(owner)
@@ -147,6 +152,7 @@ class GameVirtualControlsManager {
                         settingsManager = settings,
                         toggleFloatingBallEvent = toggleFloatingBallEvent,
                         onExitGame = { onExitGameCallback?.invoke() },
+                        onFpsDisplayChanged = { fpsDisplayView?.refreshVisibility() },
                         onEditModeChanged = { inEditMode ->
                             isInEditMode = inEditMode
                             control.isModifiable = inEditMode
@@ -190,6 +196,15 @@ class GameVirtualControlsManager {
             }
 
             override fun dispatchTouchEvent(ev: android.view.MotionEvent?): Boolean {
+                if (ev == null) return false
+                val handled = dispatchOverlayTouchEvent(ev)
+                touchDiagnostics.motion("overlay", ev, this) {
+                    "handled=$handled target=$currentTouchTarget edit=$isInEditMode activeRect=$composeActiveRect"
+                }
+                return handled
+            }
+
+            private fun dispatchOverlayTouchEvent(ev: android.view.MotionEvent?): Boolean {
                 if (ev == null) return false
                 
                 when (ev.actionMasked) {
@@ -281,6 +296,15 @@ class GameVirtualControlsManager {
     fun stop() {
         fpsDisplayView?.stop()
         com.app.ralaunch.core.common.ConsoleManager.stop()
+
+        // 游戏进程退出/Activity 销毁时主动断开覆盖层与纹理缓存的强引用。
+        composeOverlay = null
+        controlLayout = null
+        inputBridge = null
+        fpsDisplayView = null
+        onExitGameCallback = null
+        runCatching { appContext?.let { TextureLoader.getInstance(it).clearCache() } }
+        appContext = null
     }
 
     private fun isMouseGenericMotion(event: android.view.MotionEvent): Boolean {

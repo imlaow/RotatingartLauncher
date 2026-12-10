@@ -17,6 +17,7 @@ package com.app.ralaunch.core.platform.runtime
 
 import android.content.Context
 import android.os.Environment
+import java.io.File
 import com.app.ralaunch.core.common.SettingsAccess
 import org.koin.java.KoinJavaComponent
 import com.app.ralaunch.core.platform.runtime.dotnet.DotNetLauncher
@@ -27,8 +28,6 @@ import com.app.ralaunch.core.common.util.NativeMethods
 import com.app.ralaunch.core.platform.runtime.RendererEnvironmentConfigurator
 import com.app.ralaunch.feature.patch.data.Patch
 import com.app.ralaunch.feature.patch.data.PatchManager
-import com.app.ralaunch.core.platform.android.ProcessLauncherService
-import org.libsdl.app.SDL
 import kotlin.io.path.Path
 import kotlin.io.path.createDirectories
 import kotlin.io.path.createFile
@@ -51,6 +50,9 @@ object GameLauncher {
 
     private const val TAG = "GameLauncher"
 
+    /**
+     * 安装 FNA3D 渲染倍率 Hook（项目自有 native 层，不修改 vendored FNA3D 源码）。
+     */
     /**
      * 默认数据目录名称
      * Default data directory name
@@ -85,16 +87,11 @@ object GameLauncher {
      * 包含的库：
      * Included libraries:
      * - FMOD: 音频引擎（Celeste 等游戏需要）/ Audio engine (required by games like Celeste)
-     * - SDL3: 跨平台多媒体库 / Cross-platform multimedia library
+     * - SDL2: 跨平台多媒体库 / Cross-platform multimedia library
      * - FAudio: XAudio2 替代实现 / XAudio2 reimplementation
      * - SkiaSharp: 2D 图形库 / 2D graphics library
      */
     init {
-        // RAL: 依据「SDL 版本」设置决定加载哪套 SDL。GameLauncher 在 :game 进程内运行，
-        // SDL2 与 SDL3 必须互斥加载，否则会发生 native 库冲突。
-        // SDL2 Android 路径使用独立的 SDL2 Java 胶水层和系统图形栈。
-        val useSdl2 = runCatching { SdlVersion.isSdl2(SettingsAccess.getInstance().selectedSdlVersion) }
-            .getOrDefault(false)
         try {
             System.loadLibrary("fmodL")
             System.loadLibrary("fmod")
@@ -102,27 +99,10 @@ object GameLauncher {
             System.loadLibrary("fmodstudio")
             System.loadLibrary("dotnethost")
             System.loadLibrary("theorafile")
-            if (useSdl2) {
-                // RAL: SDL2 路径使用「从源码编译的 SDL2 版」FAudio/FNA3D：
-                //   core/libs/{FAudio,FNA3D} + -DBUILD_SDL3=OFF + 官方 androidbuildlibs 构建的
-                //   libSDL2.so（scripts/sdl2/build-fna-sdl2.sh / build-sdl2.sh）。
-                // 包内不存在名为 libFNA3D.so / libFAudio.so 的文件（两套都以 _sdl2/_sdl3 命名，
-                // SONAME 统一为 libFNA3D.so / libFAudio.so），而游戏侧 P/Invoke 是
-                // dlopen("libFNA3D.so")：bionic 按文件名找不到文件时会回退到「已加载库的
-                // SONAME 匹配」，因此这里预载哪一套就生效哪一套。
-                // SDL2 先由这里显式加载，确保 Android 执行 SDL 的 JNI_OnLoad。
-                // Load SDL2 directly before libraries that list it as DT_NEEDED.
-                // Android may skip SDL's JNI_OnLoad for an indirect dependency,
-                // leaving JavaVM unset when SDL initializes touch input.
-                System.loadLibrary("SDL2")
-                System.loadLibrary("FAudio_sdl2")
-                System.loadLibrary("FNA3D_sdl2")
-            } else {
-                // SDL3 版同样以 _sdl3 命名，理由见上（游戏侧按 SONAME 命中已加载的这份）
-                System.loadLibrary("FAudio_sdl3")
-                System.loadLibrary("FNA3D_sdl3")
-                System.loadLibrary("SDL3")
-            }
+            // Load SDL2 directly so Android runs its JNI_OnLoad before dependent libraries.
+            System.loadLibrary("SDL2")
+            System.loadLibrary("FAudio_sdl2")
+            System.loadLibrary("FNA3D_sdl2")
             System.loadLibrary("main")
             System.loadLibrary("openal32")
             System.loadLibrary("lwjgl_lz4")
@@ -298,12 +278,12 @@ object GameLauncher {
             // 步骤6：配置启动钩子（补丁）
             // Step 6: Configure startup hooks (patches)
             val startupHooks = if (enabledPatches != null && enabledPatches.isNotEmpty())
-                PatchManager.constructStartupHooksEnvVar(enabledPatches) else null
+                PatchManager.constructStartupHooksEnvVar(enabledPatches).ifBlank { null } else null
 
             if (startupHooks != null) {
-                AppLog.i(TAG, "已配置 ${enabledPatches!!.size} 个补丁的启动钩子 / DOTNET_STARTUP_HOOKS configured with ${enabledPatches.size} patch(es)")
                 AppLog.d(TAG, "DOTNET_STARTUP_HOOKS 值 / value: $startupHooks")
                 val hookCount = startupHooks.split(":").filter { it.isNotEmpty() }.size
+                AppLog.i(TAG, "已配置 $hookCount 个补丁的启动钩子 / DOTNET_STARTUP_HOOKS configured with $hookCount patch(es)")
                 AppLog.d(TAG, "实际钩子数量 / Actual hook count: $hookCount")
             } else {
                 AppLog.d(TAG, "未配置启动钩子 / No startup hooks configured")
@@ -313,6 +293,9 @@ object GameLauncher {
             // Step 7: Set MonoMod path (for patches)
             val monoModPath = AssemblyPatcher.getMonoModInstallPath().toString()
             AppLog.i(TAG, "MonoMod 路径 / path: $monoModPath")
+            if (!AssemblyPatcher.ensureMonoModForGame(appContext, File(assemblyPath).parentFile!!.absolutePath)) {
+                throw IllegalStateException("Cannot update MonoMod dependencies; see AssemblyPatcher logs")
+            }
 
             EnvVarsManager.quickSetEnvVars(
                 // 启动钩子配置
@@ -325,8 +308,12 @@ object GameLauncher {
 
                 // 触摸输入配置
                 // Touch input configuration
-                "SDL_TOUCH_MOUSE_EVENTS" to "0",
+                "SDL_TOUCH_MOUSE_EVENTS" to "1",
+                "SDL_MOUSE_TOUCH_EVENTS" to "1",
                 "SDL_TOUCH_MOUSE_MULTITOUCH" to if (settings.isTouchMultitouchEnabled) "1" else "0",
+
+                // 内部渲染倍率（实验性）：0.8 保证高度 ≥ 720，TML 不会抬高 screen 尺寸
+                "RAL_RENDER_SCALE" to if (settings.isHalfResolutionRendering) "0.8" else null,
 
                 // 音频配置
                 // Audio configuration
@@ -404,6 +391,8 @@ object GameLauncher {
 
             // 步骤11：按选中的运行时引擎启动（CoreCLR / Mono）
             // Step 11: Launch with the selected runtime engine (CoreCLR / Mono)
+            EnvVarsManager.quickSetEnvVars(mapOf("FNA_PLATFORM_BACKEND" to "SDL2"))
+
             val runtimeSpec = resolveRuntimeSpec(dotNetRuntimeVersionOverride)
             val decodedRuntime = RuntimeSpec.decode(runtimeSpec)
             lastUsedEngine = decodedRuntime.engine
@@ -433,45 +422,6 @@ object GameLauncher {
             return result
         } catch (e: Exception) {
             AppLog.e(TAG, "启动程序集失败 / Failed to launch assembly: $assemblyPath", e)
-            return -1
-        }
-    }
-
-    /**
-     * 在新进程中启动 .NET 程序集
-     * Launch a .NET assembly in a new process
-     *
-     * 此方法由 Native 层调用，用于在独立进程中启动子程序集。
-     * 例如：某些游戏可能需要启动额外的工具或服务器进程。
-     *
-     * This method is called from native layer to launch sub-assemblies in separate processes.
-     * For example: some games may need to launch additional tools or server processes.
-     *
-     * @param assemblyPath 程序集的完整路径
-     *                     Full path to the assembly
-     * @param args 传递给程序集的命令行参数
-     *             Command line arguments for the assembly
-     * @param title 进程标题，用于日志和调试
-     *              Process title for logging and debugging
-     * @param gameId 游戏标识符，用于匹配相关补丁
-     *               Game identifier for matching related patches
-     * @return 启动结果：0 表示成功，-1 表示失败
-     *         Launch result: 0 for success, -1 for failure
-     */
-    @JvmStatic
-    fun launchNewDotNetProcess(assemblyPath: String, args: Array<String>, title: String, gameId: String): Int {
-        try {
-            AppLog.i(TAG, "=== 收到新进程启动请求 / launchNewDotNetProcess called ===")
-            AppLog.i(TAG, "程序集 / Assembly: $assemblyPath")
-            AppLog.i(TAG, "标题 / Title: $title")
-            AppLog.i(TAG, "游戏ID / Game ID: $gameId")
-            AppLog.i(TAG, "参数 / Arguments: ${args.joinToString(", ")}")
-
-            ProcessLauncherService.launch(assemblyPath, args, title, gameId)
-
-            return 0
-        } catch (e: Exception) {
-            AppLog.e(TAG, "启动新 .NET 进程失败 / Failed to launch new .NET process", e)
             return -1
         }
     }

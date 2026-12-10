@@ -208,21 +208,13 @@
     <string name="renderer_native_desc">Native hardware acceleration, best performance. Limited features, some games may have compatibility issues</string>
     <string name="renderer_gl4es">GL4ES</string>
     <string name="renderer_gl4es_desc">OpenGL translation layer, strong compatibility. Minor performance overhead from translation</string>
-    <string name="renderer_gl4es_angle">GL4ES + ANGLE</string>
-    <string name="renderer_gl4es_angle_desc">Translates to Vulkan backend, best balance of compatibility and performance (Recommended)</string>
-    <string name="renderer_angle">ANGLE (Vulkan)</string>
-    <string name="renderer_angle_desc">OpenGL ES over Vulkan (Google official, requires Android 7.0+)</string>
     <string name="renderer_mobileglues">MobileGlues 1.3.4</string>
     <string name="renderer_mobileglues_desc">OpenGL 4.6 translated to OpenGL ES 3.2 (modern translation layer)</string>
-    <string name="renderer_zink">Zink (Mesa Vulkan)</string>
-    <string name="renderer_zink_desc">Desktop OpenGL over Vulkan (Mesa Zink + Turnip)</string>
     
     <string name="renderer_opengl">OpenGL (gl4es+)</string>
     <string name="renderer_opengl_desc">Via gl4es+ translation layer</string>
     <string name="renderer_opengles3">OpenGL ES 3 (Native)</string>
     <string name="renderer_opengles3_desc">Use native OpenGL ES 3</string>
-    <string name="renderer_vulkan">Vulkan (Experimental)</string>
-    <string name="renderer_vulkan_desc">Use Vulkan API</string>
     <string name="renderer_changed">Renderer changed</string>
 
     <!-- Developer Settings -->
@@ -1472,11 +1464,6 @@
     <string name="documents_provider_root_summary">RaLaunch</string>
 
     <!-- Platform: Process launcher -->
-    <string name="process_launcher_channel_name">Process Launcher</string>
-    <string name="process_launcher_channel_description">Background process status notifications</string>
-    <string name="process_launcher_notification_title">Background Process</string>
-    <string name="process_launcher_status_starting">%1$s is starting...</string>
-    <string name="process_launcher_status_running">%1$s is running</string>
 
     <!-- Platform: EasyTier VPN service -->
     <string name="easytier_vpn_channel_name">EasyTier Multiplayer</string>
@@ -1783,7 +1770,7 @@
     <string name="import_guide_step4_item3">Confirm the detection result above is correct</string>
     <string name="import_guide_step4_item4">Tap Start Import and wait for installation to finish</string>
     <string name="import_guide_step4_item5">Return to game list to launch the game</string>
-    <string name="import_game_file_subtitle_hint">Select a .sh or .zip installer package</string>
+    <string name="import_game_file_subtitle_hint">Choose a .sh, .zip, Godot .pck, or LÖVE .love file</string>
     <string name="import_modloader_subtitle_hint">tModLoader / SMAPI (optional)</string>
     <string name="import_optional_badge">Optional</string>
     <string name="import_in_progress_percent">Importing... %1$d%%</string>
@@ -2054,9 +2041,9 @@
 
     <string name="settings_developer_logging_section">Logs</string>
     <string name="settings_developer_logging_enable_title">Enable Logging</string>
-    <string name="settings_developer_logging_enable_subtitle">Record application runtime logs</string>
+    <string name="settings_developer_logging_enable_subtitle">Record launcher logs and .NET console output</string>
     <string name="settings_developer_verbose_logging_title">Verbose Logging</string>
-    <string name="settings_developer_verbose_logging_subtitle">Output more debug information</string>
+    <string name="settings_developer_verbose_logging_subtitle">Enable debug logs and .NET host/CoreCLR tracing; takes effect on the next game launch</string>
     <string name="settings_developer_view_logs_title">View Logs</string>
     <string name="settings_developer_view_logs_subtitle">View recent runtime logs</string>
     <string name="settings_developer_export_logs_title">Export Logs</string>
@@ -2097,4 +2084,22 @@
     <string name="settings_about_open_source_section">Open Source</string>
     <string name="settings_about_open_source_subtitle">View open-source libraries used by this app</string>
     <string name="about_core_developer">Core Developer</string>
+
+    <!-- Optional Android refresh rate override -->
+    <string name="settings_unlock_refresh_rate_title">Unlock refresh rate limit</string>
+    <string name="settings_unlock_refresh_rate_desc">Request the highest refresh rate supported by the screen for SDL2 and SDL3. Saved for future launches; a separate game patch may be needed above 60 FPS.</string>
+    <string name="settings_refresh_permission_title">Allow system refresh rate changes</string>
+    <string name="settings_refresh_permission_missing">Not authorized: only the game window can request a higher refresh rate. Tap to authorize system changes.</string>
+    <string name="settings_refresh_permission_granted">System settings permission granted. Device power and temperature policies can still limit refresh rate.</string>
+    <string name="settings_refresh_restore_pending">Restore pending. Restore system permissions and return here to retry restoring the original values.</string>
+    <string name="settings_refresh_write_failed">The system rejected a refresh rate change. Tap to check permissions; details are in the launcher log.</string>
+    <string name="settings_refresh_permission_unavailable">System settings page unavailable. Open the app permissions in Android settings.</string>
+    <string name="settings_refresh_system_title">System display settings and compatibility</string>
+    <string name="settings_refresh_system_desc">Check the screen refresh rate and any per-app limits in system settings.</string>
+    <string name="settings_refresh_vendor_permission_missing">This device has an additional vendor refresh policy. Tap for authorization instructions.</string>
+    <string name="settings_refresh_advanced_help">All brands use standard Android display mode and Surface frame rate requests. Optional system permission raises the stored peak refresh rate; switching off restores values changed by this feature. Some ROMs also require a high refresh rate for this app in system settings. Xiaomi/Redmi/POCO compatibility can additionally update existing vendor settings after a one-time ADB permission grant. No permission bypass is performed. Battery saving, thermal limits and unsupported displays cannot be overridden.</string>
+    <string name="settings_refresh_copy_command">Copy authorization command</string>
+    <string name="settings_refresh_open_display_settings">Open display settings</string>
+    <string name="control_editor_share_logs">Share logs</string>
+    <string name="settings_logs_occurrences">%1$d occurrences · Last %2$s</string>
 </resources>

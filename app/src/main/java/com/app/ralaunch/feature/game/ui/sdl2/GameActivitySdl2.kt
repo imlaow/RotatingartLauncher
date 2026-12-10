@@ -5,21 +5,22 @@ import android.app.Activity
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ActivityInfo
-import android.hardware.display.DisplayManager
 import android.os.Build
 import android.os.Bundle
 import android.os.Handler
 import android.os.Looper
 import android.os.Process
-import android.view.Display
 import android.view.Gravity
 import android.widget.FrameLayout
 import android.widget.TextView
+import android.view.MotionEvent
+import com.app.ralaunch.core.logging.service.TouchInputDiagnostics
 import android.view.KeyEvent
-import android.view.Surface
 import android.widget.Toast
 import com.app.ralaunch.R
 import com.app.ralaunch.core.common.GameFullscreenManager
+import org.koin.android.ext.android.inject
+import com.app.ralaunch.core.platform.android.service.RefreshRateService
 import com.app.ralaunch.core.common.SettingsAccess
 import com.app.ralaunch.core.common.util.DensityAdapter
 import com.app.ralaunch.core.common.util.LocaleManager
@@ -47,11 +48,6 @@ import org.libsdl.app2.SDLActivity
 /**
  * SDL2 游戏运行界面（Android 视频后端）
  *
- * SDL2 与 SDL3 各自需要一套 Java 胶水层，本工程用「包名 +2」把它们分开：
- *  - SDL3：[com.app.ralaunch.feature.game.ui.legacy.GameActivity] 继承 org.libsdl.app.SDLActivity
- *  - SDL2：本类继承 org.libsdl.app2.SDLActivity（SDL2 官方胶水层，包名整体 +2）
- * 两者因此可以同时存在于同一个 APK，而各自的 native 方法注册（JNI 前缀）互不干扰。
- *
  * 分工：
  *  - 窗口 / Surface / 触摸 / 按键 / 剪贴板 / 手柄等由 SDL 的 Java 胶水层负责，
  *    我们不再自己创建 SurfaceView，窗口和 Surface 由 SDL2 Android 胶水层管理；
@@ -65,8 +61,8 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
     companion object {
         private const val TAG = "GameActivitySdl2"
         private const val CONTROL_EDITOR_REQUEST_CODE = 2001
+        private const val GAME_STACK_SIZE_BYTES = 8L * 1024 * 1024
 
-        // 与 GameActivity（SDL3）完全相同的 extras，保证 GamePresenter 的解析逻辑两边通用
         const val EXTRA_GAME_STORAGE_ID = "GAME_STORAGE_ID"
         const val EXTRA_GAME_EXE_PATH = "GAME_EXE_PATH"
         const val EXTRA_GAME_ARGS = "GAME_ARGS"
@@ -133,7 +129,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
         }
     }
 
-    // MVP：复用与 SDL3 相同的 GamePresenter
+    // GamePresenter 负责启动游戏程序集
     private val presenter: GamePresenter = GamePresenter()
 
     // Compose（虚拟按键/悬浮菜单）需要的 ViewTree owners：SDL 胶水层是普通 Activity，不带这些
@@ -149,11 +145,12 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
 
     private var gameThread: Thread? = null
 
-    // RAL 悬浮菜单（悬浮球）与虚拟按键：与 SDL3 的 GameActivity 完全一致
+    // RAL 悬浮菜单（悬浮球）与虚拟按键
     private val virtualControlsManager = GameVirtualControlsManager()
 
     private var fullscreenManager: GameFullscreenManager? = null
-    private var lastRequestedRefreshRate: Float = 0f
+    private val refreshRateService: RefreshRateService by inject()
+    private val touchDiagnostics: TouchInputDiagnostics by inject()
 
     // ==================== SDL 胶水层扩展点 ====================
 
@@ -170,7 +167,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
      * 强制横屏。
      *
      * SDL 会按「创建窗口时的宽高」自行请求方向（h > w 时请求竖屏），从而覆盖 manifest 里的
-     * screenOrientation；与 SDL3 的 GameActivity 一样，这里固定传横屏 hint。
+     * screenOrientation，这里固定传横屏 hint。
      */
     override fun setOrientationBis(w: Int, h: Int, resizable: Boolean, hint: String?) {
         super.setOrientationBis(w, h, resizable, "LandscapeLeft LandscapeRight")
@@ -227,6 +224,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
 
         initializeFullscreenManager()
         initializeVirtualControls()
+        touchDiagnostics.startSession(this, "sdl2")
         requestHighRefreshRate("onCreate")
 
         AppLog.i(TAG, "=== GameActivitySdl2 (SDL2 · Android) Process Started ===")
@@ -236,6 +234,15 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
     override fun onStart() {
         super.onStart()
         composeOwner.onStart()
+    }
+
+    override fun dispatchTouchEvent(event: MotionEvent): Boolean {
+        touchDiagnostics.motion("activity-in", event, window.decorView) {
+            "focus=${hasWindowFocus()} controls=${virtualControlsManager.controlLayout?.isControlsVisible}"
+        }
+        val handled = super.dispatchTouchEvent(event)
+        touchDiagnostics.motion("activity-out", event, window.decorView) { "handled=$handled" }
+        return handled
     }
 
     override fun onResume() {
@@ -276,7 +283,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
     }
 
     /**
-     * 把 RAL 的虚拟按键层挂到 SDL 自己的视图树上（与 SDL3 的 GameActivity 同一套管理器）。
+     * 把 RAL 的虚拟按键层挂到 SDL 自己的视图树上。
      * SDLActivity 已把 SDLSurface 放进 mLayout，这里再把 ControlLayout + 悬浮球叠上去。
      */
     private fun initializeVirtualControls() {
@@ -296,7 +303,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
     }
 
 
-    /** 返回键：切换悬浮球可见性（与 SDL3 路径一致），不退出游戏 */
+    /** 返回键：切换悬浮球可见性，不退出游戏 */
     override fun dispatchKeyEvent(event: KeyEvent): Boolean {
         if (event.keyCode == KeyEvent.KEYCODE_BACK) {
             if (event.action == KeyEvent.ACTION_DOWN) {
@@ -331,7 +338,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
         // 关键：游戏主循环不能占用 UI 线程，否则本 Activity 无法完成首帧绘制，
         // 系统会一直保留启动窗口（Splash Screen）并把本 Activity 的图层判为 hidden，
         // 现象就是「日志一切正常、屏幕上却没有画面」。
-        gameThread = Thread({
+        gameThread = Thread(null, {
             val code = runCatching { presenter.launchGame() }.getOrElse { error ->
                 AppLog.e(TAG, "launchGame 异常: ${error.message}", error)
                 -1
@@ -346,7 +353,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
                     ).show()
                 }
             }
-        }, "ral-game").apply { start() }
+        }, "ral-game", GAME_STACK_SIZE_BYTES).apply { start() }
     }
 
     private fun applyThemeMode() {
@@ -378,6 +385,7 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
         AppLog.d(TAG, "GameActivitySdl2.onDestroy()")
         composeOwner.onDestroy()
         virtualControlsManager.stop()
+        touchDiagnostics.stop()
         instance = null
         presenter.detach()
         super.onDestroy()
@@ -431,73 +439,12 @@ class GameActivitySdl2 : SDLActivity(), GameContract.View, LifecycleOwner, Saved
     override fun getActivityIntent(): Intent = intent
 
     private fun requestHighRefreshRate(caller: String) {
-        val display = getCurrentDisplay() ?: run {
-            AppLog.w(TAG, "[$caller] Display is null, skip refresh vote")
-            return
-        }
-        val targetMode = selectTargetMode(display)
-        val targetRefresh = targetMode?.refreshRate ?: display.refreshRate
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && targetMode != null) {
-            try {
-                val params = window.attributes
-                if (params.preferredDisplayModeId != targetMode.modeId) {
-                    params.preferredDisplayModeId = targetMode.modeId
-                    window.attributes = params
-                }
-            } catch (e: Exception) {
-                AppLog.w(TAG, "[$caller] 设置显示模式失败: ${e.message}")
-            }
-        }
-
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            val sdlSurface = mSurface?.holder?.surface
-            if (sdlSurface != null && sdlSurface.isValid) {
-                try {
-                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                        sdlSurface.setFrameRate(
-                            targetRefresh,
-                            Surface.FRAME_RATE_COMPATIBILITY_DEFAULT,
-                            Surface.CHANGE_FRAME_RATE_ALWAYS
-                        )
-                    } else {
-                        sdlSurface.setFrameRate(targetRefresh, Surface.FRAME_RATE_COMPATIBILITY_DEFAULT)
-                    }
-                } catch (e: Throwable) {
-                    AppLog.w(TAG, "[$caller] Surface 刷新率投票失败: ${e.message}")
-                }
-            }
-        }
-
-        if (lastRequestedRefreshRate != targetRefresh) {
-            lastRequestedRefreshRate = targetRefresh
-            AppLog.i(TAG, "[$caller] 目标刷新率 ${targetRefresh}Hz")
-        }
-    }
-
-    private fun getCurrentDisplay(): Display? {
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-            display?.let { return it }
-        }
-        val displayManager = getSystemService(DisplayManager::class.java) ?: return null
-        return displayManager.getDisplay(Display.DEFAULT_DISPLAY)
-    }
-
-    private fun selectTargetMode(display: Display): Display.Mode? {
-        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.M) return null
-        return try {
-            val currentMode = display.mode ?: return null
-            val supportedModes = display.supportedModes ?: return null
-            val sameResolutionModes = supportedModes.filter {
-                it.physicalWidth == currentMode.physicalWidth &&
-                    it.physicalHeight == currentMode.physicalHeight
-            }
-            val candidates = if (sameResolutionModes.isNotEmpty()) sameResolutionModes else supportedModes.toList()
-            candidates.maxByOrNull { it.refreshRate }
-        } catch (e: Exception) {
-            AppLog.w(TAG, "选择显示模式失败: ${e.message}")
-            null
-        }
+        refreshRateService.requestGameRefreshRate(
+            this,
+            mSurface?.holder?.surface,
+            SettingsAccess.unlockRefreshRateLimit,
+            caller
+        )
     }
 
     override fun getAppVersionName(): String? {

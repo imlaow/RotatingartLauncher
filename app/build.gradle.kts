@@ -39,8 +39,8 @@ android {
         applicationId = "com.app.ralaunch"
         minSdk = 28
         targetSdk = 36
-        versionCode = 4
-        versionName = "2.1.1"
+        versionCode = 6
+        versionName = "2.2.1"
 
         testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
 
@@ -144,6 +144,7 @@ android {
 }
 
 dependencies {
+    implementation("org.godotengine:godot:4.4.1.stable")
     // 本地 JAR/AAR 依赖
     implementation(files("../external/libs/libSystem.Security.Cryptography.Native.Android.jar"))
     implementation(files("../external/libs/fmod.jar"))

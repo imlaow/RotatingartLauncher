@@ -51,6 +51,7 @@ fun GameControlsOverlay(
     settingsManager: SettingsAccess,
     toggleFloatingBallEvent: SharedFlow<Unit>,
     onExitGame: () -> Unit,
+    onFpsDisplayChanged: (Boolean) -> Unit = {},
     onEditModeChanged: (Boolean) -> Unit = {},
     onActiveAreaChanged: (android.graphics.RectF?) -> Unit = {},
     modifier: Modifier = Modifier
@@ -82,22 +83,26 @@ fun GameControlsOverlay(
     // 调试日志状态
     val debugLogVisible by ConsoleManager.debugLogVisible.collectAsState()
     
-    // 初始化菜单状态 & 启动日志收集
+    // 初始化菜单状态
     LaunchedEffect(Unit) {
+        menuState.isControlsVisible = controlLayoutView.isControlsVisible
         menuState.isFpsDisplayEnabled = settingsManager.isFPSDisplayEnabled
-        menuState.isTouchEventEnabled = settingsManager.isTouchEventEnabled
-        ConsoleManager.start()
-        
+
         // 初始化布局切换状态（优先使用快速切换列表，如果为空则显示全部）
         val quickSwitchPacks = packManager.getQuickSwitchPacks()
         val packsToShow = quickSwitchPacks.ifEmpty { packManager.getInstalledPacks() }
         menuState.availablePacks = packsToShow.map { it.id to it.name }
         menuState.activePackId = packManager.getSelectedPackId()
     }
-    
-    // 同步调试日志状态到菜单
+
+    // 只有打开调试日志时才启动 logcat 收集，避免游戏过程中一直读全系统 logcat。
     LaunchedEffect(debugLogVisible) {
         menuState.isDebugLogEnabled = debugLogVisible
+        if (debugLogVisible) {
+            ConsoleManager.start()
+        } else {
+            ConsoleManager.stop()
+        }
     }
     
     // 监听返回键切换悬浮球可见性
@@ -189,6 +194,9 @@ fun GameControlsOverlay(
         }
     }
     
+    val currentFpsCallback by rememberUpdatedState(onFpsDisplayChanged)
+    var isSharingLogs by remember { mutableStateOf(false) }
+
     // 回调实现
     val callbacks = remember(controlLayoutView, packManager, settingsManager, context) {
         object : FloatingMenuCallbacks {
@@ -284,10 +292,22 @@ fun GameControlsOverlay(
             
             override fun onFpsDisplayChanged(enabled: Boolean) {
                 settingsManager.isFPSDisplayEnabled = enabled
+                currentFpsCallback(enabled)
             }
             
-            override fun onTouchEventChanged(enabled: Boolean) {
-                settingsManager.isTouchEventEnabled = enabled
+            override fun onShareLogs() {
+                if (isSharingLogs) return
+                isSharingLogs = true
+                scope.launch {
+                    try {
+                        val logs = org.koin.java.KoinJavaComponent.get<com.app.ralaunch.core.logging.service.LogExportHelper>(
+                            com.app.ralaunch.core.logging.service.LogExportHelper::class.java
+                        )
+                        logs.shareLogs(context)
+                    } finally {
+                        isSharingLogs = false
+                    }
+                }
             }
             
             override fun onExitGame() {

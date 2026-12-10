@@ -171,17 +171,11 @@
     <string name="renderer_native_desc">Aceleración de hardware nativa, mejor rendimiento. Funciones limitadas, algunos juegos pueden tener problemas de compatibilidad</string>
     <string name="renderer_gl4es">GL4ES</string>
     <string name="renderer_gl4es_desc">Capa de traducción OpenGL, fuerte compatibilidad. Ligera sobrecarga de rendimiento por la traducción</string>
-    <string name="renderer_gl4es_angle">GL4ES + ANGLE</string>
-    <string name="renderer_gl4es_angle_desc">Traduce al backend Vulkan, mejor equilibrio entre compatibilidad y rendimiento (Recomendado)</string>
-    <string name="renderer_angle">ANGLE (Vulkan)</string>
-    <string name="renderer_angle_desc">OpenGL ES sobre Vulkan (oficial de Google, requiere Android 7.0+)</string>
     
     <string name="renderer_opengl">OpenGL (gl4es+)</string>
     <string name="renderer_opengl_desc">A través de la capa de traducción gl4es+</string>
     <string name="renderer_opengles3">OpenGL ES 3 (Nativo)</string>
     <string name="renderer_opengles3_desc">Usar OpenGL ES 3 nativo</string>
-    <string name="renderer_vulkan">Vulkan (Experimental)</string>
-    <string name="renderer_vulkan_desc">Usar API Vulkan</string>
     <string name="renderer_changed">Renderizador cambiado</string>
 
     <!-- Configuración del Desarrollador -->
@@ -1389,8 +1383,6 @@
     <string name="settings_game_fps_limit_subtitle">Limita los FPS máximos del juego para ahorrar energía</string>
     <string name="renderer_mobileglues">MobileGlues 1.3.4</string>
     <string name="renderer_mobileglues_desc">OpenGL 4.6 traducido a OpenGL ES 3.2 (capa de traducción moderna)</string>
-    <string name="renderer_zink">Zink (Mesa Vulkan)</string>
-    <string name="renderer_zink_desc">OpenGL de escritorio sobre Vulkan (Mesa Zink + Turnip)</string>
     <string name="patch_status_changed_message">%1$s - %2$s: %3$s</string>
     <string name="import_storage_init_failed">No se pudo inicializar el almacenamiento del juego</string>
     <string name="gog_game_id">ID: %1$d</string>
@@ -1464,11 +1456,6 @@
     <string name="multiplayer_nodes_count">%d nodos</string>
     <string name="multiplayer_unknown_host">Host desconocido</string>
     <string name="documents_provider_root_summary">RaLaunch</string>
-    <string name="process_launcher_channel_name">Lanzador de procesos</string>
-    <string name="process_launcher_channel_description">Notificaciones de estado del proceso en segundo plano</string>
-    <string name="process_launcher_notification_title">Proceso en segundo plano</string>
-    <string name="process_launcher_status_starting">%1$s está iniciando...</string>
-    <string name="process_launcher_status_running">%1$s está en ejecución</string>
     <string name="easytier_vpn_channel_name">EasyTier Multijugador</string>
     <string name="easytier_vpn_channel_description">Estado de conexión VPN de EasyTier</string>
     <string name="easytier_vpn_notification_title">EasyTier Multijugador</string>
@@ -1766,7 +1753,7 @@ Invitado: resultado=%3$d%4$s</string>
     <string name="import_guide_step4_item3">Confirma que el resultado de detección de arriba es correcto</string>
     <string name="import_guide_step4_item4">Toca Iniciar importación y espera a que termine la instalación</string>
     <string name="import_guide_step4_item5">Vuelve a la lista de juegos para iniciar el juego</string>
-    <string name="import_game_file_subtitle_hint">Selecciona un paquete instalador .sh o .zip</string>
+    <string name="import_game_file_subtitle_hint">Selecciona .sh, .zip, un .pck de Godot, un juego LÖVE (.love).</string>
     <string name="import_modloader_subtitle_hint">tModLoader / SMAPI (opcional)</string>
     <string name="import_optional_badge">Opcional</string>
     <string name="import_in_progress_percent">Importando... %1$d%%</string>
@@ -2022,9 +2009,9 @@ Invitado: resultado=%3$d%4$s</string>
     <string name="settings_appearance_language_subtitle">Se requiere reinicio tras el cambio</string>
     <string name="settings_developer_logging_section">Registros</string>
     <string name="settings_developer_logging_enable_title">Habilitar registros</string>
-    <string name="settings_developer_logging_enable_subtitle">Registrar logs de ejecución de la aplicación</string>
+    <string name="settings_developer_logging_enable_subtitle">Registrar el lanzador y la salida de consola de .NET</string>
     <string name="settings_developer_verbose_logging_title">Registro detallado</string>
-    <string name="settings_developer_verbose_logging_subtitle">Mostrar más información de depuración</string>
+    <string name="settings_developer_verbose_logging_subtitle">Activar depuración y trazas del host .NET/CoreCLR al volver a iniciar el juego</string>
     <string name="settings_developer_view_logs_title">Ver registros</string>
     <string name="settings_developer_view_logs_subtitle">Ver registros recientes de ejecución</string>
     <string name="settings_developer_export_logs_title">Exportar registros</string>
@@ -2064,4 +2051,6 @@ Invitado: resultado=%3$d%4$s</string>
     <string name="settings_about_open_source_section">Código abierto</string>
     <string name="settings_about_open_source_subtitle">Ver bibliotecas de código abierto usadas por esta app</string>
     <string name="about_core_developer">Desarrollador principal</string>
+    <string name="control_editor_share_logs">Compartir registros</string>
+    <string name="settings_logs_occurrences">%1$d repeticiones · Última %2$s</string>
 </resources>

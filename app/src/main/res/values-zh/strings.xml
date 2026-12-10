@@ -182,6 +182,9 @@
     <string name="settings_game_quality_preset_subtitle">选择画质等级，低画质可提高性能</string>
     <string name="settings_game_shader_low_precision_title">低精度着色器</string>
     <string name="settings_game_shader_low_precision_subtitle">降低 Shader 精度以提升性能</string>
+    <string name="settings_game_half_resolution_title">降低渲染分辨率（实验性）</string>
+    <string name="settings_game_half_resolution_subtitle">实验性功能：游戏内部以 80% 分辨率渲染，再由 FNA3D 放大到全屏；可减少约 36% 的渲染像素、小幅提升帧率，游戏内 UI 会略偏大，可在 tModLoader 的 UI Scale 中调整，重启游戏生效</string>
+    <string name="settings_game_half_resolution_warning_toast">已启用实验性功能。重启游戏后生效，游戏内 UI 会略偏大</string>
     <string name="settings_game_fps_limit_title">帧率限制</string>
     <string name="settings_game_fps_limit_subtitle">限制游戏最大帧率，可节省电量</string>
 
@@ -203,17 +206,11 @@
     <string name="renderer_native_desc">原生硬件加速，性能最佳。但功能有限，部分游戏可能有兼容性问题</string>
     <string name="renderer_gl4es">GL4ES</string>
     <string name="renderer_gl4es_desc">OpenGL 翻译层，兼容性强。翻译有轻微性能开销</string>
-    <string name="renderer_gl4es_angle">GL4ES + ANGLE</string>
-    <string name="renderer_gl4es_angle_desc">翻译至 Vulkan 后端，兼容性与性能最佳平衡（推荐）</string>
-    <string name="renderer_angle">ANGLE (Vulkan)</string>
-    <string name="renderer_angle_desc">OpenGL ES over Vulkan（Google官方，需要 Android 7.0+）</string>
     
     <string name="renderer_opengl">OpenGL (gl4es+)</string>
     <string name="renderer_opengl_desc">通过 gl4es+ 翻译层</string>
     <string name="renderer_opengles3">OpenGL ES 3 (Native)</string>
     <string name="renderer_opengles3_desc">使用原生 OpenGL ES 3</string>
-    <string name="renderer_vulkan">Vulkan (实验性)</string>
-    <string name="renderer_vulkan_desc">使用 Vulkan API</string>
     <string name="renderer_changed">渲染器已更改</string>
 
     <!-- 开发者设置 -->
@@ -1615,7 +1612,11 @@
     <string name="import_guide_step4_item3">确认上方识别结果无误</string>
     <string name="import_guide_step4_item4">点击「开始导入」等待安装完成</string>
     <string name="import_guide_step4_item5">返回游戏列表即可启动游戏</string>
-    <string name="import_game_file_subtitle_hint">选择 .sh 或 .zip 安装包</string>
+    <string name="import_game_file_subtitle_hint">选择 .sh、.zip、Godot 的 .pck、LÖVE 的 .love 游戏包</string>
+    <string name="import_desktop_mod_loader">请单独导入此游戏包。</string>
+    <string name="import_love_invalid">请选择根目录含有 main.lua 的 LÖVE 游戏包。</string>
+    <string name="import_godot_invalid">请选择 Godot 4.0 至 4.4 导出的未加密独立 PCK 游戏包。</string>
+    <string name="launch_install_love">请先安装安卓版 LÖVE，再启动游戏。</string>
     <string name="import_modloader_subtitle_hint">tModLoader / SMAPI 等（可选）</string>
     <string name="import_optional_badge">可选</string>
     <string name="import_in_progress_percent">导入中... %1$d%%</string>
@@ -1633,10 +1634,6 @@
     <string name="settings_game_low_latency_audio_subtitle">降低音频延迟，可能增加功耗</string>
     <string name="settings_game_runtime_section">运行时</string>
     <string name="settings_game_runtime_subtitle">设置游戏默认使用的 .NET 运行时版本</string>
-    <string name="settings_sdl_version_title">SDL 版本</string>
-    <string name="settings_sdl_version_subtitle">选择 SDL 运行版本</string>
-    <string name="settings_sdl_version_sdl2">SDL2</string>
-    <string name="settings_sdl_version_sdl3">SDL3</string>
     <string name="settings_game_renderer_section">渲染</string>
     <string name="download_enter">进入</string>
     <string name="gog_no_linux_version">该游戏没有 Linux 版本</string>
@@ -1736,9 +1733,9 @@
 
     <string name="settings_developer_logging_section">日志</string>
     <string name="settings_developer_logging_enable_title">启用日志系统</string>
-    <string name="settings_developer_logging_enable_subtitle">记录应用运行日志</string>
+    <string name="settings_developer_logging_enable_subtitle">记录启动器日志和 .NET 控制台输出</string>
     <string name="settings_developer_verbose_logging_title">详细日志</string>
-    <string name="settings_developer_verbose_logging_subtitle">输出更多调试信息</string>
+    <string name="settings_developer_verbose_logging_subtitle">启用调试日志及 .NET 主机/CoreCLR 诊断，下次启动游戏生效</string>
     <string name="settings_developer_view_logs_title">查看日志</string>
     <string name="settings_developer_view_logs_subtitle">查看最近的运行日志</string>
     <string name="settings_developer_export_logs_title">导出日志</string>
@@ -1810,11 +1807,6 @@
     <string name="asset_check_status_dotnet_not_installed">✗ .NET Runtime 未安装</string>
     <string name="asset_check_status_runtime_libs_installed">✓ 运行时库 (%1$d 个库)</string>
     <string name="asset_check_status_runtime_libs_not_extracted">✗ 运行时库未解压</string>
-    <string name="process_launcher_status_starting">%1$s 正在启动...</string>
-    <string name="process_launcher_status_running">%1$s 正在运行</string>
-    <string name="process_launcher_channel_name">进程启动器</string>
-    <string name="process_launcher_channel_description">后台进程运行通知</string>
-    <string name="process_launcher_notification_title">后台进程</string>
     <string name="extract_failed">解压失败</string>
     <string name="install_plugin_not_found">未找到支持此游戏的安装插件</string>
     <string name="extract_7zip_library_load_failed">7-Zip 原生库加载失败</string>
@@ -2007,8 +1999,6 @@
     <string name="settings_fps_60">60 FPS</string>
     <string name="renderer_mobileglues">MobileGlues 1.3.4</string>
     <string name="renderer_mobileglues_desc">OpenGL 4.6 翻译到 OpenGL ES 3.2（现代翻译层）</string>
-    <string name="renderer_zink">Zink (Mesa Vulkan)</string>
-    <string name="renderer_zink_desc">基于 Vulkan 的桌面 OpenGL（Mesa Zink + Turnip）</string>
     <string name="patch_status_changed_message">%1$s - %2$s：%3$s</string>
     <string name="gog_game_id">ID：%1$d</string>
     <string name="appearance_image_background_set">图片背景已设置，不透明度已自动调整为 90%%</string>
@@ -2071,4 +2061,29 @@
     <string name="install_plugin_display_name_terraria_tmodloader">Terraria / tModLoader</string>
     <string name="install_plugin_display_name_stardew_smapi">Stardew Valley / SMAPI</string>
     <string name="shared_unknown">未知</string>
+
+    <!-- Optional Android refresh rate override -->
+    <string name="settings_unlock_refresh_rate_title">解锁刷新率限制</string>
+    <string name="settings_unlock_refresh_rate_desc">为 SDL2、SDL3 请求屏幕支持的最高刷新率，保存后持续生效。游戏超过 60 FPS 仍可能需要帧率补丁。</string>
+    <string name="settings_refresh_permission_title">允许修改系统刷新率</string>
+    <string name="settings_refresh_permission_missing">未授权：目前仅请求游戏窗口高刷新率。点击授权以修改系统刷新率上限。</string>
+    <string name="settings_refresh_permission_granted">已获得修改系统设置权限；省电、温控等系统策略仍可能限制刷新率。</string>
+    <string name="settings_refresh_restore_pending">原设置尚未恢复。请重新授权系统权限并返回此页，将自动重试恢复。</string>
+    <string name="settings_refresh_write_failed">系统拒绝修改刷新率。点击检查权限，详细原因已写入启动器日志。</string>
+    <string name="settings_refresh_permission_unavailable">无法打开系统设置页，请在 Android 设置中检查此应用的权限。</string>
+    <string name="settings_refresh_system_title">系统显示设置与兼容说明</string>
+    <string name="settings_refresh_system_desc">检查系统屏幕刷新率及应用单独的刷新率限制。</string>
+    <string name="settings_refresh_vendor_permission_missing">此设备还有厂商刷新率策略，点击查看额外授权说明。</string>
+    <string name="settings_refresh_advanced_help">各品牌均使用 Android 标准显示模式与 Surface 刷新率接口。授权修改系统设置后可提高保存的刷新率上限，关闭时恢复本功能修改前的值。部分系统还需在系统设置中为本应用启用高刷新率。小米、红米、POCO 可通过一次 ADB 授权修改已有的厂商刷新率设置，不会绕过系统权限。省电、温控限制以及屏幕硬件不支持的刷新率无法解除。</string>
+    <string name="settings_refresh_copy_command">复制授权命令</string>
+    <string name="settings_refresh_open_display_settings">打开显示设置</string>
+    <string name="control_editor_share_logs">分享日志</string>
+    <string name="settings_logs_search">搜索内容、标签、进程 ID 和异常堆栈</string>
+    <string name="settings_logs_issues">警告 / 异常</string>
+    <string name="settings_logs_all_sources">全部来源</string>
+    <string name="settings_logs_latest">最新</string>
+    <string name="settings_logs_recent">匹配 %1$d 条 · 最新在前 · 每来源预览最近 1 MB、最多显示 1,000 条匹配 · 导出含完整日志</string>
+    <string name="settings_logs_no_matches">最近日志中没有匹配记录，请尝试全部来源或导出完整日志。</string>
+    <string name="settings_logs_disabled">日志采集已关闭，请在高级设置中启用后重新复现问题。</string>
+    <string name="settings_logs_occurrences">出现 %1$d 次 · 最近 %2$s</string>
 </resources>

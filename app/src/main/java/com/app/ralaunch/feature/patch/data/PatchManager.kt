@@ -26,7 +26,7 @@ class PatchManager @JvmOverloads constructor(
     installPatchesImmediately: Boolean = false
 ) {
     private val _patchRevision = MutableStateFlow(0L)
-    /** Emits whenever the installed patch set changes. */
+    /** Emits when installed patches or their per-game enabled state change. */
     val patchRevision: StateFlow<Long> = _patchRevision.asStateFlow()
 
     private val patchStoragePath: Path
@@ -45,6 +45,7 @@ class PatchManager @JvmOverloads constructor(
 
         // 清理旧的共享 DLL 文件 (MonoMod/Harmony 现在在游戏目录中按版本管理)
         cleanLegacySharedDlls()
+        cleanRetiredPatches()
 
         // 如果指定立即安装，则在当前线程安装补丁（用于向后兼容）
         if (installPatchesImmediately) {
@@ -113,6 +114,7 @@ class PatchManager @JvmOverloads constructor(
                         .map { Patch.fromPatchPath(it) }
                         .filter { it != null }
                         .map { it!! }
+                        .filter { it.manifest.id !in RETIRED_PATCH_IDS }
                         .collect(Collectors.toCollection(::ArrayList))
                 }
             } catch (e: IOException) {
@@ -146,6 +148,11 @@ class PatchManager @JvmOverloads constructor(
         val manifest = PatchManifest.fromZip(patchZipPath)
         if (manifest == null) {
             AppLog.w(TAG, "补丁安装失败: 无法读取补丁清单, path: $patchZipPath")
+            return false
+        }
+
+        if (manifest.id in RETIRED_PATCH_IDS) {
+            AppLog.w(TAG, "补丁已移除，无法安装: ${manifest.id}")
             return false
         }
 
@@ -188,8 +195,10 @@ class PatchManager @JvmOverloads constructor(
      * Set whether a patch is enabled for a specific game.
      */
     fun setPatchEnabled(gameAsmPath: Path, patchId: String, enabled: Boolean) {
+        if (config.isPatchEnabled(gameAsmPath, patchId) == enabled) return
         config.setPatchEnabled(gameAsmPath, patchId, enabled)
         saveConfig()
+        _patchRevision.update { it + 1L }
     }
 
     /**
@@ -224,6 +233,25 @@ class PatchManager @JvmOverloads constructor(
 
     //region Legacy Cleanup
 
+    internal fun cleanRetiredPatches() {
+        for (patchId in RETIRED_PATCH_IDS) {
+            val patchPath = patchStoragePath.resolve(patchId)
+            if (Files.exists(patchPath) &&
+                !FileUtils.deleteDirectoryRecursivelyWithinRoot(patchPath, patchStoragePath)
+            ) {
+                AppLog.w(TAG, "旧补丁清理失败，已禁止加载: $patchPath")
+            }
+        }
+
+        var configChanged = false
+        for (patchIds in config.enabledPatches.values + config.disabledPatches.values) {
+            if (patchIds.removeAll(RETIRED_PATCH_IDS)) {
+                configChanged = true
+            }
+        }
+        if (configChanged) saveConfig()
+    }
+
     private fun cleanLegacySharedDlls() {
         for (dllName in LEGACY_SHARED_DLLS) {
             val dllPath = patchStoragePath.resolve(dllName)
@@ -244,6 +272,10 @@ class PatchManager @JvmOverloads constructor(
         private const val TAG = "PatchManager"
         private const val IS_DEFAULT_PATCH_STORAGE_DIR_EXTERNAL = true
         private const val PATCH_STORAGE_DIR = "patches"
+        private val RETIRED_PATCH_IDS = setOf(
+            "com.app.ralaunch.tmodloader.hostandplaypatch",
+            "com.app.ralaunch.tmodloader.touch"
+        )
 
         private val LEGACY_SHARED_DLLS = arrayOf(
             "0Harmony.dll",
@@ -344,6 +376,7 @@ class PatchManager @JvmOverloads constructor(
 
             val seenPatchIds = linkedSetOf<String>()
             val result = patches
+                .filterNot { it.manifest.id in RETIRED_PATCH_IDS }
                 .filter { p ->
                     val isNew = seenPatchIds.add(p.manifest.id)
                     if (!isNew) {

@@ -27,7 +27,6 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import com.app.ralaunch.R
-import com.app.ralaunch.core.platform.runtime.SdlVersion
 import com.app.ralaunch.core.ui.component.GlassSurface
 
 /**
@@ -448,12 +447,13 @@ fun SwitchSettingItem(
 
 /** SDL 版本选择项，使用单选分段按钮而不是二态开关。 */
 @Composable
-fun SdlVersionSettingItem(
+fun ChoiceSettingItem(
     title: String,
     subtitle: String? = null,
     icon: ImageVector? = null,
-    selectedVersion: String,
-    onVersionSelected: (String) -> Unit
+    selectedValue: String,
+    options: List<Pair<String, String>>,
+    onValueSelected: (String) -> Unit
 ) {
     Surface(
         modifier = Modifier.fillMaxWidth(),
@@ -498,20 +498,27 @@ fun SdlVersionSettingItem(
                 }
             }
 
-            SingleChoiceSegmentedButtonRow {
-                SegmentedButton(
-                    selected = selectedVersion == SdlVersion.SDL2,
-                    onClick = { onVersionSelected(SdlVersion.SDL2) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 0, count = 2)
-                ) {
-                    Text(stringResource(R.string.settings_sdl_version_sdl2))
-                }
-                SegmentedButton(
-                    selected = selectedVersion == SdlVersion.SDL3,
-                    onClick = { onVersionSelected(SdlVersion.SDL3) },
-                    shape = SegmentedButtonDefaults.itemShape(index = 1, count = 2)
-                ) {
-                    Text(stringResource(R.string.settings_sdl_version_sdl3))
+            Spacer(modifier = Modifier.width(12.dp))
+
+            SingleChoiceSegmentedButtonRow(
+                modifier = Modifier.width(184.dp).height(40.dp)
+            ) {
+                options.forEachIndexed { index, (value, label) ->
+                    SegmentedButton(
+                        selected = selectedValue == value,
+                        onClick = { onValueSelected(value) },
+                        modifier = Modifier.height(40.dp),
+                        shape = SegmentedButtonDefaults.itemShape(index = index, count = options.size),
+                        icon = {}
+                    ) {
+                        Text(
+                            text = label,
+                            style = MaterialTheme.typography.labelMedium,
+                            maxLines = 1,
+                            softWrap = false,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
         }

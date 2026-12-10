@@ -4,9 +4,10 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.app.ralaunch.core.di.contract.IRuntimeManagerServiceV2
 import com.app.ralaunch.core.logging.service.AndroidFileLogger
+import com.app.ralaunch.core.logging.LogEntry
+import com.app.ralaunch.feature.settings.model.LogViewerState
 import com.app.ralaunch.core.platform.runtime.RendererRegistry
 import com.app.ralaunch.core.platform.runtime.RuntimeSpec
-import com.app.ralaunch.core.platform.runtime.SdlVersion
 import com.app.ralaunch.core.model.BackgroundType
 import com.app.ralaunch.core.model.FpsLimit
 import com.app.ralaunch.core.model.QualityLevel
@@ -24,6 +25,12 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.Job
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
+import com.app.ralaunch.core.platform.android.service.RefreshRateService
 
 /**
  * 设置页面 UI 状态 - 跨平台
@@ -58,8 +65,6 @@ data class SettingsUiState(
     val installedMonoRuntimeVersions: List<String> = emptyList(),
     val monoLlvmEnabled: Boolean = false,
     val monoVerboseLoggingEnabled: Boolean = false,
-    /** 选中的 SDL 版本（"sdl3"/"sdl2"），见 [SdlVersion] */
-    val selectedSdlVersion: String = SdlVersion.SDL2,
 
     // 启动器设置
     val multiplayerEnabled: Boolean = false,
@@ -69,6 +74,9 @@ data class SettingsUiState(
     val qualityLevel: QualityLevel = QualityLevel.HIGH,
     val shaderLowPrecision: Boolean = false,
     val targetFps: FpsLimit = FpsLimit.UNLIMITED,
+    val halfResolutionRendering: Boolean = false,
+    val unlockRefreshRateLimit: Boolean = false,
+    val refreshRateStatus: RefreshRateService.Status = RefreshRateService.Status(),
 
     // 开发者设置
     val loggingEnabled: Boolean = false,
@@ -116,7 +124,6 @@ sealed class SettingsEvent {
     data class SetRuntimeSpec(val spec: String) : SettingsEvent()
     data class SetMonoLlvmEnabled(val enabled: Boolean) : SettingsEvent()
     data class SetMonoVerboseLoggingEnabled(val enabled: Boolean) : SettingsEvent()
-    data class SetSdlVersion(val version: String) : SettingsEvent()
 
     // 启动器
     data class SetMultiplayerEnabled(val enabled: Boolean) : SettingsEvent()
@@ -126,6 +133,9 @@ sealed class SettingsEvent {
     data class SetQualityLevel(val level: QualityLevel) : SettingsEvent()
     data class SetShaderLowPrecision(val enabled: Boolean) : SettingsEvent()
     data class SetTargetFps(val fps: FpsLimit) : SettingsEvent()
+    data class SetHalfResolutionRendering(val enabled: Boolean) : SettingsEvent()
+    data class SetUnlockRefreshRateLimit(val enabled: Boolean) : SettingsEvent()
+    data object RefreshRefreshRateAccess : SettingsEvent()
 
     // 开发者
     data class SetLoggingEnabled(val enabled: Boolean) : SettingsEvent()
@@ -152,15 +162,73 @@ sealed class SettingsEffect {
 class SettingsViewModel(
     private val settingsRepository: ISettingsRepositoryServiceV2,
     private val runtimeManager: IRuntimeManagerServiceV2,
+    private val refreshRateService: RefreshRateService,
     private val fileLogger: AndroidFileLogger? = null,
-    private val appInfo: AppInfo = AppInfo()
+    private val appInfo: AppInfo = AppInfo(),
+    private val logEntriesProvider: (String, Boolean, String?) -> List<LogEntry> = { _, _, _ -> emptyList() },
+    private val logSourcesProvider: () -> List<String> = { emptyList() }
 ) : ViewModel() {
 
+    private val refreshRateMutex = Mutex()
     private val _uiState = MutableStateFlow(SettingsUiState())
     val uiState: StateFlow<SettingsUiState> = _uiState.asStateFlow()
 
     private val _effect = MutableSharedFlow<SettingsEffect>(extraBufferCapacity = 16)
     val effect: SharedFlow<SettingsEffect> = _effect.asSharedFlow()
+
+    private var recentLogEntries: List<LogEntry> = emptyList()
+    private var logReadJob: Job? = null
+    private val _logViewerState = MutableStateFlow(LogViewerState())
+    val logViewerState: StateFlow<LogViewerState> = _logViewerState.asStateFlow()
+
+    fun refreshLogs() {
+        readLogs(debounce = false)
+    }
+
+    private fun readLogs(debounce: Boolean) {
+        logReadJob?.cancel()
+        logReadJob = viewModelScope.launch {
+            _logViewerState.update { it.copy(loading = true, error = null) }
+            if (debounce) delay(200)
+            val requested = _logViewerState.value
+            try {
+                val (sources, entries) = withContext(Dispatchers.IO) {
+                    logSourcesProvider() to logEntriesProvider(requested.query, requested.issuesOnly, requested.source)
+                }
+                recentLogEntries = entries
+                _logViewerState.update { state ->
+                    filterLogs(state.copy(
+                        sources = sources,
+                        source = state.source?.takeIf { it in sources },
+                        loading = false
+                    ))
+                }
+            } catch (cancelled: kotlinx.coroutines.CancellationException) {
+                throw cancelled
+            } catch (exception: Exception) {
+                _logViewerState.update { it.copy(loading = false, error = exception.message ?: exception.javaClass.simpleName) }
+            }
+        }
+    }
+
+    fun setLogQuery(query: String) {
+        _logViewerState.update { filterLogs(it.copy(query = query)) }
+        readLogs(debounce = true)
+    }
+
+    fun setLogIssuesOnly(issuesOnly: Boolean) {
+        _logViewerState.update { filterLogs(it.copy(issuesOnly = issuesOnly)) }
+        refreshLogs()
+    }
+
+    fun setLogSource(source: String?) {
+        _logViewerState.update { filterLogs(it.copy(source = source)) }
+        refreshLogs()
+    }
+
+    private fun filterLogs(state: LogViewerState): LogViewerState = state.copy(
+        entries = recentLogEntries.asReversed().filter { it.matches(state.query, state.issuesOnly, state.source) }
+    )
 
     init {
         loadSettings()
@@ -197,7 +265,6 @@ class SettingsViewModel(
             is SettingsEvent.SetRuntimeSpec -> setRuntimeSpec(event.spec)
             is SettingsEvent.SetMonoLlvmEnabled -> setMonoLlvmEnabled(event.enabled)
             is SettingsEvent.SetMonoVerboseLoggingEnabled -> setMonoVerboseLoggingEnabled(event.enabled)
-            is SettingsEvent.SetSdlVersion -> setSdlVersion(event.version)
 
             // 启动器
             is SettingsEvent.SetMultiplayerEnabled -> setMultiplayerEnabled(event.enabled)
@@ -207,6 +274,9 @@ class SettingsViewModel(
             is SettingsEvent.SetQualityLevel -> setQualityLevel(event.level)
             is SettingsEvent.SetShaderLowPrecision -> setShaderLowPrecision(event.enabled)
             is SettingsEvent.SetTargetFps -> setTargetFps(event.fps)
+            is SettingsEvent.SetHalfResolutionRendering -> setHalfResolutionRendering(event.enabled)
+            is SettingsEvent.SetUnlockRefreshRateLimit -> updateRefreshRate(event.enabled)
+            is SettingsEvent.RefreshRefreshRateAccess -> updateRefreshRate()
 
             // 开发者
             is SettingsEvent.SetLoggingEnabled -> setLoggingEnabled(event.enabled)
@@ -266,7 +336,6 @@ class SettingsViewModel(
                     installedMonoRuntimeVersions = installedMonoRuntimeVersions,
                     monoLlvmEnabled = settings.monoLlvmEnabled,
                     monoVerboseLoggingEnabled = settings.monoVerboseLoggingEnabled,
-                    selectedSdlVersion = SdlVersion.normalize(settings.selectedSdlVersion),
                     // 启动器
                     multiplayerEnabled = settings.multiplayerEnabled,
                     multiplayerDisclaimerAccepted = settings.multiplayerDisclaimerAccepted,
@@ -274,6 +343,8 @@ class SettingsViewModel(
                     qualityLevel = QualityLevel.fromValue(settings.qualityLevel),
                     shaderLowPrecision = settings.shaderLowPrecision,
                     targetFps = FpsLimit.fromValue(settings.targetFps),
+                    halfResolutionRendering = settings.halfResolutionRendering,
+                    unlockRefreshRateLimit = settings.unlockRefreshRateLimit,
                     // 开发者
                     loggingEnabled = settings.logSystemEnabled,
                     verboseLogging = settings.verboseLogging,
@@ -288,6 +359,20 @@ class SettingsViewModel(
                     appVersion = appInfo.versionName,
                     buildInfo = appInfo.versionCode.toString()
                 )
+            }
+        }
+    }
+
+    private fun updateRefreshRate(enabled: Boolean? = null) {
+        viewModelScope.launch {
+            refreshRateMutex.withLock {
+                if (enabled != null) {
+                    settingsRepository.update { unlockRefreshRateLimit = enabled }
+                }
+                val selected = settingsRepository.getSettingsSnapshot().unlockRefreshRateLimit
+                _uiState.update { it.copy(unlockRefreshRateLimit = selected) }
+                val status = refreshRateService.reconcile()
+                _uiState.update { it.copy(unlockRefreshRateLimit = selected, refreshRateStatus = status) }
             }
         }
     }
@@ -457,22 +542,6 @@ class SettingsViewModel(
     }
 
     /**
-     * 切换 SDL 版本（SDL3 / SDL2）。
-     *
-     * 该选择决定游戏启动链走哪套 Activity：
-     *  - SDL3：GameActivity（继承 SDLActivity，Android 视频后端）
-     *  - SDL2：GameActivitySdl2（org.libsdl.app2，Android 视频后端）
-     */
-    private fun setSdlVersion(version: String) {
-        val normalized = SdlVersion.normalize(version)
-        viewModelScope.launch {
-            settingsRepository.update { selectedSdlVersion = normalized }
-            _uiState.update { it.copy(selectedSdlVersion = normalized) }
-            sendEffect(SettingsEffect.ShowToast(SdlVersion.displayName(normalized)))
-        }
-    }
-
-    /**
      * 切换运行时（CoreCLR / Mono）
      *
      * spec 为运行时标识串：CoreCLR 直接用版本号，Mono 用 "mono:<版本>"。
@@ -553,6 +622,24 @@ class SettingsViewModel(
             settingsRepository.update { shaderLowPrecision = enabled }
             _uiState.update { it.copy(shaderLowPrecision = enabled) }
             sendEffect(SettingsEffect.ShowToast(getAppString(R.string.settings_restart_required_toast)))
+        }
+    }
+
+    private fun setHalfResolutionRendering(enabled: Boolean) {
+        viewModelScope.launch {
+            settingsRepository.update { halfResolutionRendering = enabled }
+            _uiState.update { it.copy(halfResolutionRendering = enabled) }
+            sendEffect(
+                SettingsEffect.ShowToast(
+                    getAppString(
+                        if (enabled) {
+                            R.string.settings_game_half_resolution_warning_toast
+                        } else {
+                            R.string.settings_restart_required_toast
+                        }
+                    )
+                )
+            )
         }
     }
 

@@ -38,6 +38,19 @@ import kotlin.math.sqrt
 class ControlLayout : FrameLayout {
     // SDLSurface 引用，用于转发触摸事件
     private var mSDLSurface: View? = null
+    private val touchDiagnostics: com.app.ralaunch.core.logging.service.TouchInputDiagnostics by lazy {
+        KoinJavaComponent.get(com.app.ralaunch.core.logging.service.TouchInputDiagnostics::class.java)
+    }
+
+    private fun forwardTouchToSdl(event: MotionEvent): Boolean {
+        val handled = mSDLSurface?.dispatchTouchEvent(event) ?: false
+        touchDiagnostics.motion("controls->surface", event, this) {
+            "handled=$handled target=${mSDLSurface?.javaClass?.name} visible=$mVisible edit=$mModifiable " +
+                "owners=" + mPointerToControl.entries.joinToString { "${it.key}:${it.value.javaClass.simpleName}" }
+        }
+        return handled
+    }
+
 
     private var mControls: MutableList<ControlView> = ArrayList()
     var inputBridge: ControlInputBridge? = null
@@ -47,6 +60,9 @@ class ControlLayout : FrameLayout {
      * 用于集中管理哪些触摸点被哪些控件占用
      */
     private val mPointerToControl: MutableMap<Int, ControlView> = HashMap()
+
+    /** 触摸热路径复用，避免每次 MOVE 为每个指针分配 Rect。 */
+    private val mTempHitRect = android.graphics.Rect()
 
     /**
      * 获取当前布局
@@ -332,7 +348,7 @@ class ControlLayout : FrameLayout {
                 event.getToolType(0) == MotionEvent.TOOL_TYPE_MOUSE
 
         if (isMouseEvent) {
-            return mSDLSurface?.dispatchTouchEvent(event) ?: false
+            return forwardTouchToSdl(event)
         }
 
         val action = event.actionMasked
@@ -350,7 +366,7 @@ class ControlLayout : FrameLayout {
                 handleCancel(event)
             else -> {
                 // 对于其他事件，转发给 SDLSurface
-                mSDLSurface?.dispatchTouchEvent(event)
+                forwardTouchToSdl(event)
                 true
             }
         }
@@ -364,25 +380,21 @@ class ControlLayout : FrameLayout {
         val x = event.getX(actionIndex)
         val y = event.getY(actionIndex)
 
-        AppLog.d(TAG, "handlePointerDown: pointerId=$pointerId x=$x y=$y")
-
         // 从后往前遍历控件（后添加的在上层），找到第一个接受触摸的控件
         for (i in childCount - 1 downTo 0) {
             val child = getChildAt(i)
             val controlView = child as? ControlView ?: continue
             if (child.visibility != VISIBLE) continue
 
-            // 获取控件边界并检查触摸点是否在内
-            val childRect = android.graphics.Rect()
-            child.getHitRect(childRect)
-            if (!childRect.contains(x.toInt(), y.toInt())) continue
+            // 获取控件边界并检查触摸点是否在内（复用 Rect，避免触摸热路径分配）
+            child.getHitRect(mTempHitRect)
+            if (!mTempHitRect.contains(x.toInt(), y.toInt())) continue
 
             // 转换为本地坐标并尝试让控件接受触摸
-            val localX = x - childRect.left
-            val localY = y - childRect.top
+            val localX = x - mTempHitRect.left
+            val localY = y - mTempHitRect.top
 
             if (controlView.tryAcquireTouch(pointerId, localX, localY)) {
-                AppLog.d(TAG, "  Control ${controlView.javaClass.simpleName} accepted pointer $pointerId")
                 val wasEmpty = mPointerToControl.isEmpty()
                 mPointerToControl[pointerId] = controlView
 
@@ -396,14 +408,13 @@ class ControlLayout : FrameLayout {
                 }
                 // Native consumption suppresses mouse synthesis, not raw touch.
                 // SDL must see DOWN before MOVE/UP, even for overlay-owned fingers.
-                mSDLSurface?.dispatchTouchEvent(event)
+                forwardTouchToSdl(event)
                 return true
             }
         }
 
         // 没有控件接受，转发给 SDLSurface
-        AppLog.d(TAG, "  No control accepted pointer $pointerId, forwarding to SDL")
-        mSDLSurface?.dispatchTouchEvent(event)
+        forwardTouchToSdl(event)
         return true
     }
 
@@ -416,19 +427,17 @@ class ControlLayout : FrameLayout {
         for (i in 0 until event.pointerCount) {
             val pointerId = event.getPointerId(i)
             mPointerToControl[pointerId]?.let { controlView ->
-                val view = controlView as View
-                val childRect = android.graphics.Rect()
-                view.getHitRect(childRect)
+                (controlView as View).getHitRect(mTempHitRect)
                 controlView.handleTouchMove(
                     pointerId,
-                    event.getX(i) - childRect.left,
-                    event.getY(i) - childRect.top
+                    event.getX(i) - mTempHitRect.left,
+                    event.getY(i) - mTempHitRect.top
                 )
             }
         }
 
         // 转发给 SDL（SDL 会过滤已消费的指针）
-        mSDLSurface?.dispatchTouchEvent(event)
+        forwardTouchToSdl(event)
         return true
     }
 
@@ -438,6 +447,10 @@ class ControlLayout : FrameLayout {
      */
     private fun handlePointerUp(event: MotionEvent, pointerId: Int): Boolean {
         AppLog.d(TAG, "handlePointerUp: pointerId=$pointerId")
+
+        // Keep overlay ownership through native UP so it cannot release a mouse
+        // button held by another finger or by a virtual control.
+        forwardTouchToSdl(event)
 
         mPointerToControl.remove(pointerId)?.let { controlView ->
             AppLog.d(TAG, "  Releasing pointer $pointerId from ${controlView.javaClass.simpleName}")
@@ -452,7 +465,6 @@ class ControlLayout : FrameLayout {
             }
         }
 
-        mSDLSurface?.dispatchTouchEvent(event)
         return true
     }
 
@@ -462,6 +474,9 @@ class ControlLayout : FrameLayout {
      */
     private fun handleCancel(event: MotionEvent): Boolean {
         AppLog.d(TAG, "handleCancel: clearing ${mPointerToControl.size} pointers")
+
+        // Native cancellation must see the same ownership as DOWN/MOVE.
+        forwardTouchToSdl(event)
 
         val hadPointers = mPointerToControl.isNotEmpty()
         mPointerToControl.forEach { (pointerId, controlView) ->
@@ -477,7 +492,6 @@ class ControlLayout : FrameLayout {
             mOnControlChangedListener?.onControlInUse(false)
         }
 
-        mSDLSurface?.dispatchTouchEvent(event)
         return true
     }
 
